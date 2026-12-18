@@ -51,12 +51,13 @@ func renderPlain(reports []quotaReport, sum summary, summaryOnly bool) {
 }
 
 func renderPrettyReport(reports []quotaReport, sum summary, cfg config) {
-	themeTitle := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#F59E0B"))
-	themeSub := lipgloss.NewStyle().Foreground(lipgloss.Color("#FCD34D"))
-	themeDim := lipgloss.NewStyle().Foreground(lipgloss.Color("#A8A29E"))
-	tableHeader := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#FED7AA"))
-	rowAlt := lipgloss.NewStyle().Foreground(lipgloss.Color("#F5F5F4"))
-	rowBase := lipgloss.NewStyle().Foreground(lipgloss.Color("#FAFAF9"))
+	theme := newRenderTheme()
+	themeTitle := theme.titleStyle()
+	themeSub := theme.subtitleStyle()
+	themeDim := theme.dimStyle()
+	tableHeader := theme.tableHeaderStyle()
+	rowAlt := theme.rowStyle(true)
+	rowBase := theme.rowStyle(false)
 
 	fmt.Println(themeTitle.Render("CPA Quota Inspector"))
 	fmt.Println(themeSub.Render(fmt.Sprintf("source=%s  timeout=%s  retry=%d  concurrency=%d/%d", cfg.BaseURL, cfg.Timeout.String(), cfg.RetryAttempts, cfg.Concurrency, cfg.MgmtConcurrency)))
@@ -74,20 +75,20 @@ func renderPrettyReport(reports []quotaReport, sum summary, cfg config) {
 		fmt.Println(themeTitle.Render(section.Title))
 		switch section.Provider {
 		case "codex":
-			renderCodexSection(section.Reports, cfg, tableHeader, rowBase, rowAlt, themeDim)
+			renderCodexSection(section.Reports, cfg, theme, tableHeader, rowBase, rowAlt, themeDim)
 		case "gemini-cli", "antigravity":
-			renderGeminiSection(section.Reports, cfg, tableHeader, rowBase, rowAlt, themeDim)
+			renderGeminiSection(section.Reports, cfg, theme, tableHeader, rowBase, rowAlt, themeDim)
 		default:
-			renderGenericSection(section.Reports, tableHeader, rowBase, rowAlt, themeDim)
+			renderGenericSection(section.Reports, theme, tableHeader, rowBase, rowAlt, themeDim)
 		}
 	}
 
 	fmt.Println()
 	fmt.Println(themeTitle.Render("Summary"))
-	renderSummaryTables(reports, sum, tableHeader, rowBase, themeDim)
+	renderSummaryTables(reports, sum, theme, tableHeader, rowBase, themeDim)
 }
 
-func renderCodexSection(reports []quotaReport, cfg config, tableHeader, rowBase, rowAlt, themeDim lipgloss.Style) {
+func renderCodexSection(reports []quotaReport, cfg config, theme renderTheme, tableHeader, rowBase, rowAlt, themeDim lipgloss.Style) {
 	termWidth := detectTerminalWidth()
 	wName, wPlan, wStatus, wBar, wReset, wExtra := computeCodexWidths(termWidth)
 	header := padRight("File", wName) + " " +
@@ -105,11 +106,11 @@ func renderCodexSection(reports []quotaReport, cfg config, tableHeader, rowBase,
 		code5 := findWindow(report.Windows, "code-5h")
 		code7 := findWindow(report.Windows, "code-7d")
 		row := padRight(truncate(report.Name, wName), wName) + " " +
-			stylePlan(report.PlanType).Render(padRight(defaultString(report.PlanType, "-"), wPlan)) + " " +
-			styleStatus(report.Status).Render(padRight(report.Status, wStatus)) + " " +
-			padRight(prettyBar(code5, wBar, cfg.ASCIIBars), wBar) + " " +
+			theme.planStyle(report.PlanType).Render(padRight(defaultString(report.PlanType, "-"), wPlan)) + " " +
+			theme.statusStyle(report.Status).Render(padRight(report.Status, wStatus)) + " " +
+			padRight(prettyBar(code5, wBar, cfg.ASCIIBars, theme), wBar) + " " +
 			padRight(resetLabel(code5), wReset) + " " +
-			padRight(prettyBar(code7, wBar, cfg.ASCIIBars), wBar) + " " +
+			padRight(prettyBar(code7, wBar, cfg.ASCIIBars, theme), wBar) + " " +
 			padRight(resetLabel(code7), wReset) + " " +
 			padRight(truncate(extraSummary(report.AdditionalWindows), wExtra), wExtra)
 		if i%2 == 0 {
@@ -123,7 +124,7 @@ func renderCodexSection(reports []quotaReport, cfg config, tableHeader, rowBase,
 	}
 }
 
-func renderGeminiSection(reports []quotaReport, cfg config, tableHeader, rowBase, rowAlt, themeDim lipgloss.Style) {
+func renderGeminiSection(reports []quotaReport, cfg config, theme renderTheme, tableHeader, rowBase, rowAlt, themeDim lipgloss.Style) {
 	termWidth := detectTerminalWidth()
 	wName, wTier, wStatus := computeGeminiHeaderWidths(termWidth)
 	header := padRight("File", wName) + " " +
@@ -135,7 +136,7 @@ func renderGeminiSection(reports []quotaReport, cfg config, tableHeader, rowBase
 	for i, report := range reports {
 		row := padRight(truncate(report.Name, wName), wName) + " " +
 			padRight(truncate(defaultString(report.MetaFields["tier"], "-"), wTier), wTier) + " " +
-			styleStatus(report.Status).Render(padRight(report.Status, wStatus))
+			theme.statusStyle(report.Status).Render(padRight(report.Status, wStatus))
 		if i%2 == 0 {
 			fmt.Println(rowBase.Render(row))
 		} else {
@@ -143,7 +144,7 @@ func renderGeminiSection(reports []quotaReport, cfg config, tableHeader, rowBase
 		}
 		for _, window := range report.Windows {
 			barWidth := max(18, min(34, termWidth-44))
-			bar := prettyBar(&window, barWidth, cfg.ASCIIBars)
+			bar := prettyBar(&window, barWidth, cfg.ASCIIBars, theme)
 			sub := "  " + padRight(truncate(window.Label, 28), 28) + " " + padRight(bar, barWidth) + " " + defaultString(window.ResetLabel, "-")
 			fmt.Println(themeDim.Render(sub))
 		}
@@ -156,13 +157,13 @@ func renderGeminiSection(reports []quotaReport, cfg config, tableHeader, rowBase
 	}
 }
 
-func renderGenericSection(reports []quotaReport, tableHeader, rowBase, rowAlt, themeDim lipgloss.Style) {
+func renderGenericSection(reports []quotaReport, theme renderTheme, tableHeader, rowBase, rowAlt, themeDim lipgloss.Style) {
 	header := padRight("File", 48) + " " + padRight("Status", 12) + " " + padRight("Plan", 16)
 	fmt.Println(tableHeader.Render(header))
 	fmt.Println(themeDim.Render(strings.Repeat("-", lipgloss.Width(header))))
 	for i, report := range reports {
 		row := padRight(truncate(report.Name, 48), 48) + " " +
-			styleStatus(report.Status).Render(padRight(report.Status, 12)) + " " +
+			theme.statusStyle(report.Status).Render(padRight(report.Status, 12)) + " " +
 			padRight(defaultString(report.PlanType, "-"), 16)
 		if i%2 == 0 {
 			fmt.Println(rowBase.Render(row))
@@ -172,8 +173,8 @@ func renderGenericSection(reports []quotaReport, tableHeader, rowBase, rowAlt, t
 	}
 }
 
-func renderSummaryTables(reports []quotaReport, sum summary, tableHeader, rowBase, themeDim lipgloss.Style) {
-	sectionTitle := lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#FDE68A"))
+func renderSummaryTables(reports []quotaReport, sum summary, theme renderTheme, tableHeader, rowBase, themeDim lipgloss.Style) {
+	sectionTitle := theme.sectionTitleStyle()
 	for idx, stats := range buildProviderSummaries(reports, sum) {
 		if idx > 0 {
 			fmt.Println()
@@ -359,14 +360,14 @@ func computeGeminiHeaderWidths(total int) (int, int, int) {
 	}
 }
 
-func prettyBar(window *quotaWindow, width int, ascii bool) string {
+func prettyBar(window *quotaWindow, width int, ascii bool, theme renderTheme) string {
 	if window == nil || window.RemainingPercent == nil {
 		return "-"
 	}
-	return prettyPercentBar(*window.RemainingPercent, width, ascii)
+	return prettyPercentBar(*window.RemainingPercent, width, ascii, theme)
 }
 
-func prettyPercentBar(value float64, width int, ascii bool) string {
+func prettyPercentBar(value float64, width int, ascii bool, theme renderTheme) string {
 	if width < 8 {
 		return fmt.Sprintf("%3.0f%%", clampFloat(value, 0, 100))
 	}
@@ -380,16 +381,16 @@ func prettyPercentBar(value float64, width int, ascii bool) string {
 	if filled > barArea {
 		filled = barArea
 	}
-	unfilledStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("#A8A29E"))
-	percentStyle := lipgloss.NewStyle().Foreground(lipgloss.Color(colorAtPercent(v))).Bold(true)
+	unfilledStyle := theme.unfilledBarStyle()
+	percentStyle := lipgloss.NewStyle().Foreground(theme.percentColor(v)).Bold(true)
 	if ascii {
 		var b strings.Builder
 		for i := 0; i < filled; i++ {
-			segStyle := lipgloss.NewStyle().Foreground(lipgloss.Color(colorAtPercent(segmentPercent(i, barArea))))
+			segStyle := lipgloss.NewStyle().Foreground(theme.percentColor(segmentPercent(i, barArea)))
 			b.WriteString(segStyle.Render("="))
 		}
 		if filled < barArea {
-			segStyle := lipgloss.NewStyle().Foreground(lipgloss.Color(colorAtPercent(segmentPercent(max(0, filled), barArea))))
+			segStyle := lipgloss.NewStyle().Foreground(theme.percentColor(segmentPercent(max(0, filled), barArea)))
 			b.WriteString(segStyle.Render(">"))
 			b.WriteString(unfilledStyle.Render(strings.Repeat(".", max(0, barArea-filled-1))))
 		}
@@ -397,7 +398,7 @@ func prettyPercentBar(value float64, width int, ascii bool) string {
 	}
 	var b strings.Builder
 	for i := 0; i < filled; i++ {
-		segStyle := lipgloss.NewStyle().Foreground(lipgloss.Color(colorAtPercent(segmentPercent(i, barArea))))
+		segStyle := lipgloss.NewStyle().Foreground(theme.percentColor(segmentPercent(i, barArea)))
 		b.WriteString(segStyle.Render("█"))
 	}
 	b.WriteString(unfilledStyle.Render(strings.Repeat("░", max(0, barArea-filled))))
@@ -430,40 +431,6 @@ func asciiProgress(value *float64, width int) string {
 		filled = width
 	}
 	return "[" + strings.Repeat("#", filled) + strings.Repeat("-", width-filled) + fmt.Sprintf("] %3.0f%%", v)
-}
-
-func stylePlan(plan string) lipgloss.Style {
-	switch strings.ToLower(strings.TrimSpace(plan)) {
-	case "plus":
-		return lipgloss.NewStyle().Foreground(lipgloss.Color("#60A5FA"))
-	case "team":
-		return lipgloss.NewStyle().Foreground(lipgloss.Color("#FACC15"))
-	default:
-		return lipgloss.NewStyle().Foreground(lipgloss.Color("#F5F5F4"))
-	}
-}
-
-func styleStatus(status string) lipgloss.Style {
-	return styleSeverity(status).Bold(true)
-}
-
-func styleSeverity(severity string) lipgloss.Style {
-	switch strings.ToLower(strings.TrimSpace(severity)) {
-	case "full":
-		return lipgloss.NewStyle().Foreground(lipgloss.Color("#65A30D"))
-	case "high", "ok":
-		return lipgloss.NewStyle().Foreground(lipgloss.Color("#16A34A"))
-	case "medium":
-		return lipgloss.NewStyle().Foreground(lipgloss.Color("#38BDF8"))
-	case "low", "limited":
-		return lipgloss.NewStyle().Foreground(lipgloss.Color("#D97706"))
-	case "exhausted", "error":
-		return lipgloss.NewStyle().Foreground(lipgloss.Color("#DC2626"))
-	case "unknown", "missing", "muted":
-		return lipgloss.NewStyle().Foreground(lipgloss.Color("#A8A29E"))
-	default:
-		return lipgloss.NewStyle().Foreground(lipgloss.Color("#F5F5F4"))
-	}
 }
 
 func geminiSummary(report quotaReport) string {

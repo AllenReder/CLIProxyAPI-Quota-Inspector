@@ -11,18 +11,36 @@ import (
 )
 
 func colorAtPercent(pct float64) string {
+	return colorAtPercentForPalette(pct, gradientPalette{
+		LowStart: "#EF4444",
+		LowEnd:   "#F59E0B",
+		MidStart: "#10B981",
+		HighEnd:  "#84CC16",
+	})
+}
+
+func colorAtPercentForPalette(pct float64, palette gradientPalette) string {
 	pct = clampFloat(pct, 0, 100)
 	switch {
 	case pct <= 30:
 		t := pct / 30.0
-		return lerpHex("#EF4444", "#F59E0B", t)
+		return lerpHex(palette.LowStart, palette.LowEnd, t)
 	case pct <= 70:
 		t := (pct - 30.0) / 40.0
-		return lerpHex("#F59E0B", "#10B981", t)
+		return lerpHex(palette.LowEnd, palette.MidStart, t)
 	default:
 		t := (pct - 70.0) / 30.0
-		return lerpHex("#22C55E", "#84CC16", t)
+		return lerpHex(lightenHex(palette.MidStart, 0.15), palette.HighEnd, t)
 	}
+}
+
+func lightenHex(hex string, factor float64) string {
+	factor = clampFloat(factor, 0, 1)
+	r, g, b := parseHexColor(hex)
+	lift := func(v int) int {
+		return int(float64(v) + ((255.0 - float64(v)) * factor))
+	}
+	return fmt.Sprintf("#%02X%02X%02X", lift(r), lift(g), lift(b))
 }
 
 func lerpHex(fromHex, toHex string, t float64) string {
